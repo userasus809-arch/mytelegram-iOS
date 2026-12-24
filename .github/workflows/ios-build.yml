@@ -1,0 +1,51 @@
+name: Build IPA
+on: workflow_dispatch
+
+jobs:
+  ipa:
+    runs-on: xcode-27
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Server IP and key
+        env:
+          SERVER_IP: ${{ vars.SERVER_IP }}
+          SERVER_PUBLIC_KEY: ${{ vars.SERVER_PUBLIC_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, re, pathlib
+          ip = os.environ['SERVER_IP'].strip()
+          key = os.environ['SERVER_PUBLIC_KEY'].strip().replace('\r', '')
+          assert ip and 'BEGIN RSA PUBLIC KEY' in key, 'Задайте переменные SERVER_IP и SERVER_PUBLIC_KEY'
+          def edit(path, pattern, repl):
+              p = pathlib.Path(path)
+              s, n = re.subn(pattern, repl, p.read_text(), flags=re.S)
+              assert n, 'не найдено в ' + path
+              p.write_text(s)
+          edit('submodules/TelegramCore/Sources/Network/Network.swift', r'192\.168\.1\.100', lambda m: ip)
+          literal = '@"' + '\\n'.join(key.split('\n')) + '"'
+          edit('submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m',
+               r'@"-----BEGIN RSA PUBLIC KEY-----.*?-----END RSA PUBLIC KEY-----"', lambda m: literal)
+          PY
+
+      - name: Build
+        run: |
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 -u build-system/Make/Make.py --overrideXcodeVersion \
+            --cacheDir="$HOME/telegram-bazel-cache" \
+            build \
+            --configurationPath=build-system/appstore-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --configuration=release_arm64 \
+            --buildNumber=100001
+          mkdir -p out
+          find -L bazel-bin bazel-out -name Telegram.ipa -exec cp {} out/ \;
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: testgram-ipa
+          path: out/Telegram.ipa
+          if-no-files-found: error
