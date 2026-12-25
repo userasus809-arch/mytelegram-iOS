@@ -1,11 +1,25 @@
 name: Build IPA
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      attempt:
+        description: Номер попытки
+        default: '1'
+
+permissions:
+  contents: read
+  actions: write
 
 jobs:
   ipa:
     runs-on: xcode-27
     timeout-minutes: 355
+    outputs:
+      started: ${{ steps.started.outputs.value }}
     steps:
+      - id: started
+        run: echo "value=true" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v6
         with:
           submodules: recursive
@@ -49,3 +63,17 @@ jobs:
           name: testgram-ipa
           path: out/Telegram.ipa
           if-no-files-found: error
+
+  # Если GitHub не выдал macOS-машину, через 30 минут запускает сборку заново (до 12 попыток)
+  retry:
+    needs: ipa
+    if: ${{ !cancelled() && needs.ipa.outputs.started != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ATTEMPT: ${{ inputs.attempt }}
+        run: |
+          if [ "$ATTEMPT" -ge 12 ]; then echo "Попытки закончились"; exit 1; fi
+          sleep 1800
+          gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f attempt=$((ATTEMPT+1))
