@@ -76,4 +76,4 @@ jobs:
         run: |
           if [ "$ATTEMPT" -ge 12 ]; then echo "Попытки закончились"; exit 1; fi
           sleep 1800
-          gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f attempt=$((ATTEMPT+1))
+          gh workflow run "$(basename "${GITHUB_WORKFLOW_REF%@*}")" --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f attempt=$((ATTEMPT+1))
